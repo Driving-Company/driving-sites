@@ -1,4 +1,4 @@
-name: Deploy Appwrite Login
+name: Deploy Appwrite Website
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: github-pages
   cancel-in-progress: true
 
 jobs:
@@ -24,44 +24,97 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Repository herunterladen
+      # Repository herunterladen
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Appwrite Secrets einsetzen
+      # Python vorbereiten
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # GitHub Secrets in HTML-Dateien einsetzen
+      - name: Insert Appwrite Configuration
         env:
           APPWRITE_ID: ${{ secrets.id }}
           APPWRITE_ENDPOINT: ${{ secrets.endpoint }}
+          APPWRITE_BUCKET: ${{ secrets.bucket }}
         run: |
           python3 - <<'PY'
           import os
           import json
           from pathlib import Path
 
-          file = Path("login.html")
+          # Prüfen, ob alle Secrets vorhanden sind
+          required = [
+              "APPWRITE_ID",
+              "APPWRITE_ENDPOINT",
+              "APPWRITE_BUCKET"
+          ]
 
-          content = file.read_text(encoding="utf-8")
+          for key in required:
+              if not os.environ.get(key):
+                  raise RuntimeError(
+                      f"GitHub Secret fehlt: {key}"
+                  )
 
-          content = content.replace(
-              '"__APPWRITE_ID__"',
-              json.dumps(os.environ["APPWRITE_ID"])
-          )
+          # Appwrite-Konfiguration
+          replacements = {
+              '"__APPWRITE_ID__"': json.dumps(
+                  os.environ["APPWRITE_ID"]
+              ),
+              '"__APPWRITE_ENDPOINT__"': json.dumps(
+                  os.environ["APPWRITE_ENDPOINT"]
+              ),
+              '"__APPWRITE_BUCKET__"': json.dumps(
+                  os.environ["APPWRITE_BUCKET"]
+              )
+          }
 
-          content = content.replace(
-              '"__APPWRITE_ENDPOINT__"',
-              json.dumps(os.environ["APPWRITE_ENDPOINT"])
-          )
+          # Alle HTML-Dateien im Repository finden
+          html_files = list(Path(".").rglob("*.html"))
 
-          file.write_text(content, encoding="utf-8")
+          if not html_files:
+              raise RuntimeError(
+                  "Keine HTML-Dateien gefunden!"
+              )
+
+          # Platzhalter ersetzen
+          for file in html_files:
+
+              # GitHub-Verzeichnis überspringen
+              if ".git" in file.parts or ".github" in file.parts:
+                  continue
+
+              content = file.read_text(
+                  encoding="utf-8"
+              )
+
+              for old, new in replacements.items():
+                  content = content.replace(old, new)
+
+              file.write_text(
+                  content,
+                  encoding="utf-8"
+              )
+
+              print(f"Konfiguration eingesetzt: {file}")
+
+          print("Appwrite-Konfiguration abgeschlossen.")
           PY
 
-      - name: GitHub Pages konfigurieren
+      # GitHub Pages konfigurieren
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Website hochladen
+      # Website hochladen
+      - name: Upload Website
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
 
-      - name: Website veröffentlichen
+      # Website veröffentlichen
+      - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
