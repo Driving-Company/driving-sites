@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Anmelden | Driving Company</title>
+
+    <title>Login | Driving Company</title>
 
     <style>
         * {
@@ -85,6 +86,21 @@
             cursor: wait;
         }
 
+        .passkey-link {
+            text-align: center;
+            margin-top: 20px;
+        }
+
+        .passkey-link a {
+            color: #60a5fa;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .passkey-link a:hover {
+            text-decoration: underline;
+        }
+
         #message {
             margin-top: 20px;
             text-align: center;
@@ -100,7 +116,9 @@
 
         <h1>Driving Company</h1>
 
-        <p class="subtitle">Bitte melde dich an.</p>
+        <p class="subtitle">
+            Bitte melde dich an.
+        </p>
 
         <form id="loginForm">
 
@@ -126,6 +144,7 @@
 
             <div class="show-password">
                 <input type="checkbox" id="showPassword">
+
                 <label for="showPassword">
                     Passwort anzeigen
                 </label>
@@ -137,6 +156,12 @@
 
         </form>
 
+        <div class="passkey-link">
+            <a href="#" id="passkeyLoginLink">
+                Mit Passkey anmelden
+            </a>
+        </div>
+
         <p id="message" role="status" aria-live="polite"></p>
 
     </main>
@@ -144,7 +169,10 @@
     <script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
 
     <script>
-        // GITHUB SECRETS
+        // ==========================================
+        // APPWRITE KONFIGURATION
+        // ==========================================
+
         const APPWRITE_ID = "__APPWRITE_ID__";
         const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
 
@@ -157,24 +185,40 @@
         const form = document.getElementById("loginForm");
         const button = document.getElementById("loginButton");
         const message = document.getElementById("message");
+        const passkeyLink =
+            document.getElementById("passkeyLoginLink");
 
         let bereit = false;
 
-        // Alte Zugangsfreigabe entfernen
+        // Alte Seitenfreigabe entfernen
         sessionStorage.removeItem("loginErlaubt");
 
-        // Bestehende Appwrite-Sitzung beenden
+        // ==========================================
+        // MELDUNGEN
+        // ==========================================
+
+        function showMessage(text, error = true) {
+            message.textContent = text;
+            message.style.color =
+                error ? "#f87171" : "#4ade80";
+        }
+
+        // ==========================================
+        // ALTE SITZUNG BEENDEN
+        // ==========================================
+
         async function vorbereiten() {
             try {
                 await account.deleteSession({
                     sessionId: "current"
                 });
+
             } catch (error) {
-                // Keine aktive Sitzung vorhanden
                 if (error.code !== 401 && error.code !== 404) {
-                    message.textContent =
+                    showMessage(
                         "Sitzung konnte nicht vorbereitet werden: " +
-                        error.message;
+                        error.message
+                    );
                     return;
                 }
             }
@@ -184,23 +228,37 @@
             button.textContent = "Anmelden";
         }
 
+        // ==========================================
+        // PASSWORT ANZEIGEN
+        // ==========================================
+
         document.getElementById("showPassword")
-            .addEventListener("change", function () {
+            .addEventListener("change", function() {
+
                 document.getElementById("password").type =
                     this.checked ? "text" : "password";
+
             });
+
+        // ==========================================
+        // E-MAIL / PASSWORT LOGIN
+        // ==========================================
 
         form.addEventListener("submit", async function(event) {
             event.preventDefault();
 
             if (!bereit) return;
 
-            const email = document.getElementById("email").value.trim();
-            const password = document.getElementById("password").value;
+            const email =
+                document.getElementById("email").value.trim();
+
+            const password =
+                document.getElementById("password").value;
 
             button.disabled = true;
             button.textContent = "Anmeldung läuft...";
-            message.textContent = "";
+
+            showMessage("");
 
             try {
                 await account.createEmailPasswordSession({
@@ -208,24 +266,120 @@
                     password: password
                 });
 
-                // Sitzung kontrollieren
+                // Sitzung überprüfen
                 await account.get();
 
                 // Einmaligen Seitenaufruf erlauben
-                sessionStorage.setItem("loginErlaubt", "true");
+                sessionStorage.setItem(
+                    "loginErlaubt",
+                    "true"
+                );
 
                 window.location.replace("driving.html");
 
             } catch (error) {
                 console.error("Login-Fehler:", error);
 
-                message.textContent =
-                    error.message || "Anmeldung fehlgeschlagen.";
+                showMessage(
+                    error.message || "Anmeldung fehlgeschlagen."
+                );
 
                 button.disabled = false;
                 button.textContent = "Anmelden";
             }
         });
+
+        // ==========================================
+        // PASSKEY LOGIN
+        // ==========================================
+
+        passkeyLink.addEventListener(
+            "click",
+            async function(event) {
+
+                event.preventDefault();
+
+                if (!bereit) {
+                    showMessage(
+                        "Bitte warten, bis die Anmeldung vorbereitet ist."
+                    );
+                    return;
+                }
+
+                try {
+                    showMessage(
+                        "Passkey-Anmeldung wird gestartet...",
+                        false
+                    );
+
+                    if (
+                        !window.PublicKeyCredential ||
+                        !PublicKeyCredential
+                            .parseRequestOptionsFromJSON
+                    ) {
+                        throw new Error(
+                            "Dein Browser unterstützt diese Passkey-Funktion nicht."
+                        );
+                    }
+
+                    // Passkey-Challenge erstellen
+                    const challenge =
+                        await account.createPasskeyToken();
+
+                    // Windows Hello / Passkey öffnen
+                    const credential =
+                        await navigator.credentials.get({
+                            publicKey:
+                                PublicKeyCredential
+                                    .parseRequestOptionsFromJSON(
+                                        challenge.publicKey
+                                    )
+                        });
+
+                    if (!credential) {
+                        throw new Error(
+                            "Passkey-Anmeldung abgebrochen."
+                        );
+                    }
+
+                    // Passkey überprüfen
+                    const token =
+                        await account.updatePasskeyToken({
+                            challengeId: challenge.$id,
+                            credential: credential.toJSON()
+                        });
+
+                    // Sitzung erstellen
+                    await account.createSession({
+                        userId: token.userId,
+                        secret: token.secret
+                    });
+
+                    // Sitzung überprüfen
+                    await account.get();
+
+                    // Einmalige Freigabe
+                    sessionStorage.setItem(
+                        "loginErlaubt",
+                        "true"
+                    );
+
+                    window.location.replace("driving.html");
+
+                } catch (error) {
+                    console.error("Passkey-Fehler:", error);
+
+                    showMessage(
+                        "Passkey-Anmeldung fehlgeschlagen: " +
+                        error.message
+                    );
+                }
+            }
+        );
+
+        // ==========================================
+        // START
+        // ==========================================
 
         vorbereiten();
     </script>
