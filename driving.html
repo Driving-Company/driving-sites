@@ -3,9 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Driving Company</title>
+
+    <title>Driving Company | Dateien</title>
 
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         html {
             visibility: hidden;
         }
@@ -15,42 +20,136 @@
             background: #0f172a;
             color: white;
             font-family: Arial, sans-serif;
-            padding: 30px;
+            min-height: 100vh;
+        }
+
+        header {
+            background: #1e293b;
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 24px;
         }
 
         main {
-            max-width: 900px;
-            margin: auto;
+            max-width: 1000px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 25px;
+            border-radius: 14px;
+            margin-bottom: 25px;
+            box-shadow: 0 8px 25px #0003;
+        }
+
+        .card h2 {
+            margin-top: 0;
+        }
+
+        .file {
+            background: #334155;
+            border-radius: 10px;
+            padding: 15px;
+            margin: 12px 0;
+
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .file-info {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .filename {
+            font-weight: bold;
+            overflow-wrap: anywhere;
+        }
+
+        .filesize {
+            color: #cbd5e1;
+            font-size: 13px;
+            margin-top: 5px;
         }
 
         button {
             background: #3b82f6;
             color: white;
             border: none;
-            padding: 12px 20px;
+            padding: 11px 18px;
             border-radius: 8px;
             cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #2563eb;
+        }
+
+        .logout {
+            background: #dc2626;
+        }
+
+        .logout:hover {
+            background: #b91c1c;
+        }
+
+        .status {
+            color: #cbd5e1;
+            margin: 20px 0;
+        }
+
+        .error {
+            color: #f87171;
+        }
+
+        .success {
+            color: #4ade80;
         }
     </style>
 
+    <!-- Appwrite SDK -->
     <script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
 
     <script>
+        // ======================================
+        // GITHUB SECRETS
+        // ======================================
+
         const APPWRITE_ID = "__APPWRITE_ID__";
         const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
+        const BUCKET_ID = "__APPWRITE_BUCKET__";
 
         const client = new Appwrite.Client()
             .setEndpoint(APPWRITE_ENDPOINT)
             .setProject(APPWRITE_ID);
 
         const account = new Appwrite.Account(client);
+        const storage = new Appwrite.Storage(client);
+
+        // ======================================
+        // ANMELDUNG PRÜFEN
+        // ======================================
 
         async function checkLogin() {
 
-            // Einmalige Freigabe prüfen und sofort entfernen
             const erlaubt =
                 sessionStorage.getItem("loginErlaubt");
 
+            // Freigabe sofort entfernen
             sessionStorage.removeItem("loginErlaubt");
 
             if (erlaubt !== "true") {
@@ -59,7 +158,6 @@
             }
 
             try {
-                // Tatsächliche Appwrite-Anmeldung prüfen
                 const user = await account.get();
 
                 document.getElementById("username").textContent =
@@ -67,20 +165,152 @@
 
                 document.documentElement.style.visibility = "visible";
 
+                // Dateien erst nach erfolgreicher Anmeldung laden
+                await loadFiles();
+
             } catch (error) {
-                console.error("Nicht angemeldet:", error);
+                console.error("Login-Fehler:", error);
 
                 window.location.replace("login.html");
             }
         }
 
+        // ======================================
+        // DATEIEN LADEN
+        // ======================================
+
+        async function loadFiles() {
+
+            const container = document.getElementById("fileList");
+            const status = document.getElementById("status");
+
+            container.replaceChildren();
+
+            status.className = "status";
+            status.textContent = "Dateien werden geladen...";
+
+            try {
+                let allFiles = [];
+                let offset = 0;
+
+                while (true) {
+
+                    const result = await storage.listFiles({
+                        bucketId: BUCKET_ID,
+                        queries: [
+                            Appwrite.Query.limit(100),
+                            Appwrite.Query.offset(offset)
+                        ]
+                    });
+
+                    allFiles.push(...result.files);
+
+                    if (result.files.length < 100) {
+                        break;
+                    }
+
+                    offset += result.files.length;
+                }
+
+                if (allFiles.length === 0) {
+                    status.textContent =
+                        "Keine Dateien gefunden.";
+                    return;
+                }
+
+                status.className = "status success";
+                status.textContent =
+                    allFiles.length + " Dateien gefunden.";
+
+                for (const file of allFiles) {
+
+                    const row = document.createElement("div");
+                    row.className = "file";
+
+                    const info = document.createElement("div");
+                    info.className = "file-info";
+
+                    const name = document.createElement("div");
+                    name.className = "filename";
+                    name.textContent = file.name;
+
+                    const size = document.createElement("div");
+                    size.className = "filesize";
+
+                    size.textContent =
+                        formatSize(file.sizeOriginal);
+
+                    info.append(name, size);
+
+                    const button = document.createElement("button");
+                    button.textContent = "Download";
+
+                    button.addEventListener("click", () => {
+
+                        const url = storage.getFileDownload({
+                            bucketId: BUCKET_ID,
+                            fileId: file.$id
+                        });
+
+                        const link = document.createElement("a");
+                        link.href = url.toString();
+                        link.download = file.name;
+
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+
+                    });
+
+                    row.append(info, button);
+                    container.appendChild(row);
+                }
+
+            } catch (error) {
+
+                console.error("Storage-Fehler:", error);
+
+                status.className = "status error";
+
+                status.textContent =
+                    "Fehler beim Laden: " + error.message;
+            }
+        }
+
+        // ======================================
+        // DATEIGRÖSSE FORMATIEREN
+        // ======================================
+
+        function formatSize(bytes) {
+
+            if (bytes === 0) return "0 Bytes";
+
+            const units = ["Bytes", "KB", "MB", "GB", "TB"];
+
+            const index = Math.min(
+                Math.floor(Math.log(bytes) / Math.log(1024)),
+                units.length - 1
+            );
+
+            return (
+                (bytes / Math.pow(1024, index)).toFixed(2)
+                + " " + units[index]
+            );
+        }
+
+        // ======================================
+        // ABMELDEN
+        // ======================================
+
         async function logout() {
+
             try {
                 await account.deleteSession({
                     sessionId: "current"
                 });
+
             } catch (error) {
-                console.error(error);
+                console.error("Logout-Fehler:", error);
             }
 
             sessionStorage.removeItem("loginErlaubt");
@@ -88,26 +318,54 @@
             window.location.replace("login.html");
         }
 
-        document.addEventListener("DOMContentLoaded", checkLogin);
-    </script>
+        // ======================================
+        // START
+        // ======================================
 
+        document.addEventListener(
+            "DOMContentLoaded",
+            checkLogin
+        );
+    </script>
 </head>
 
 <body>
 
-    <main>
-
+    <header>
         <h1>Driving Company</h1>
 
-        <h2>Willkommen, <span id="username"></span>!</h2>
-
-        <p>Du hast dich erfolgreich angemeldet.</p>
-
-        <button onclick="logout()">
+        <button class="logout" onclick="logout()">
             Abmelden
         </button>
+    </header>
 
-        <!-- HIER DEINE EIGENE WEBSITE EINFÜGEN -->
+    <main>
+
+        <section class="card">
+            <h2>Willkommen!</h2>
+
+            <p>
+                Angemeldet als:
+                <strong id="username"></strong>
+            </p>
+        </section>
+
+        <section class="card">
+
+            <h2>Appwrite Storage</h2>
+
+            <p>
+                Hier findest du alle Dateien,
+                auf die dein Account Zugriff hat.
+            </p>
+
+            <p id="status" class="status">
+                Anmeldung wird überprüft...
+            </p>
+
+            <div id="fileList"></div>
+
+        </section>
 
     </main>
 
