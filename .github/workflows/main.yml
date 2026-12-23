@@ -1,0 +1,67 @@
+name: Deploy Appwrite Login
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Repository herunterladen
+        uses: actions/checkout@v4
+
+      - name: Appwrite Secrets einsetzen
+        env:
+          APPWRITE_ID: ${{ secrets.id }}
+          APPWRITE_ENDPOINT: ${{ secrets.endpoint }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          from pathlib import Path
+
+          file = Path("login.html")
+
+          content = file.read_text(encoding="utf-8")
+
+          content = content.replace(
+              '"__APPWRITE_ID__"',
+              json.dumps(os.environ["APPWRITE_ID"])
+          )
+
+          content = content.replace(
+              '"__APPWRITE_ENDPOINT__"',
+              json.dumps(os.environ["APPWRITE_ENDPOINT"])
+          )
+
+          file.write_text(content, encoding="utf-8")
+          PY
+
+      - name: GitHub Pages konfigurieren
+        uses: actions/configure-pages@v5
+
+      - name: Website hochladen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Website veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
