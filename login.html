@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login | Appwrite</title>
+    <title>Anmelden | Driving Company</title>
 
     <style>
         * {
@@ -32,7 +32,6 @@
 
         h1 {
             text-align: center;
-            margin-bottom: 10px;
         }
 
         .subtitle {
@@ -41,14 +40,9 @@
             margin-bottom: 30px;
         }
 
-        .field {
-            margin-bottom: 18px;
-        }
-
         label {
             display: block;
             margin-bottom: 8px;
-            font-size: 14px;
         }
 
         input[type="email"],
@@ -56,15 +50,12 @@
         input[type="text"] {
             width: 100%;
             padding: 13px;
+            margin-bottom: 18px;
             border: 1px solid #475569;
             border-radius: 8px;
             background: #0f172a;
             color: white;
             font-size: 15px;
-        }
-
-        input:focus {
-            outline: 2px solid #3b82f6;
         }
 
         .show-password {
@@ -74,17 +65,13 @@
             margin-bottom: 20px;
         }
 
-        .show-password label {
-            margin: 0;
-        }
-
         button {
             width: 100%;
             padding: 13px;
-            border: none;
-            border-radius: 8px;
             background: #3b82f6;
             color: white;
+            border: none;
+            border-radius: 8px;
             font-size: 16px;
             cursor: pointer;
         }
@@ -99,10 +86,9 @@
         }
 
         #message {
-            margin-top: 18px;
+            margin-top: 20px;
             text-align: center;
             color: #f87171;
-            font-size: 14px;
             overflow-wrap: anywhere;
         }
     </style>
@@ -112,37 +98,31 @@
 
     <main class="login-box">
 
-        <h1>Anmelden</h1>
+        <h1>Driving Company</h1>
 
-        <p class="subtitle">
-            Melde dich mit deinem Account an.
-        </p>
+        <p class="subtitle">Bitte melde dich an.</p>
 
         <form id="loginForm">
 
-            <div class="field">
-                <label for="email">E-Mail-Adresse</label>
+            <label for="email">E-Mail</label>
 
-                <input
-                    type="email"
-                    id="email"
-                    placeholder="E-Mail eingeben"
-                    autocomplete="email"
-                    required
-                >
-            </div>
+            <input
+                type="email"
+                id="email"
+                placeholder="E-Mail-Adresse"
+                autocomplete="email"
+                required
+            >
 
-            <div class="field">
-                <label for="password">Passwort</label>
+            <label for="password">Passwort</label>
 
-                <input
-                    type="password"
-                    id="password"
-                    placeholder="Passwort eingeben"
-                    autocomplete="current-password"
-                    required
-                >
-            </div>
+            <input
+                type="password"
+                id="password"
+                placeholder="Passwort"
+                autocomplete="current-password"
+                required
+            >
 
             <div class="show-password">
                 <input type="checkbox" id="showPassword">
@@ -151,8 +131,8 @@
                 </label>
             </div>
 
-            <button type="submit" id="loginButton">
-                Anmelden
+            <button type="submit" id="loginButton" disabled>
+                Anmeldung vorbereiten...
             </button>
 
         </form>
@@ -161,138 +141,93 @@
 
     </main>
 
-    <!-- Appwrite SDK -->
     <script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
 
     <script>
-        // ====================================
-        // APPWRITE KONFIGURATION
-        // ====================================
-
-        // Wird durch GitHub Actions ersetzt.
+        // GITHUB SECRETS
         const APPWRITE_ID = "__APPWRITE_ID__";
         const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
 
+        const client = new Appwrite.Client()
+            .setEndpoint(APPWRITE_ENDPOINT)
+            .setProject(APPWRITE_ID);
+
+        const account = new Appwrite.Account(client);
+
+        const form = document.getElementById("loginForm");
+        const button = document.getElementById("loginButton");
         const message = document.getElementById("message");
-        const loginButton = document.getElementById("loginButton");
 
-        let account;
+        let bereit = false;
 
-        if (
-            APPWRITE_ID.startsWith("__APPWRITE_") ||
-            APPWRITE_ENDPOINT.startsWith("__APPWRITE_")
-        ) {
-            message.textContent =
-                "Appwrite-Konfiguration fehlt. Bitte GitHub Actions prüfen.";
+        // Alte Zugangsfreigabe entfernen
+        sessionStorage.removeItem("loginErlaubt");
 
-            loginButton.disabled = true;
+        // Bestehende Appwrite-Sitzung beenden
+        async function vorbereiten() {
+            try {
+                await account.deleteSession({
+                    sessionId: "current"
+                });
+            } catch (error) {
+                // Keine aktive Sitzung vorhanden
+                if (error.code !== 401 && error.code !== 404) {
+                    message.textContent =
+                        "Sitzung konnte nicht vorbereitet werden: " +
+                        error.message;
+                    return;
+                }
+            }
 
-        } else if (typeof Appwrite === "undefined") {
-            message.textContent =
-                "Appwrite SDK konnte nicht geladen werden.";
-
-            loginButton.disabled = true;
-
-        } else {
-            const client = new Appwrite.Client()
-                .setEndpoint(APPWRITE_ENDPOINT)
-                .setProject(APPWRITE_ID);
-
-            account = new Appwrite.Account(client);
-
-            checkLogin();
+            bereit = true;
+            button.disabled = false;
+            button.textContent = "Anmelden";
         }
-
-        // ====================================
-        // PASSWORT ANZEIGEN
-        // ====================================
 
         document.getElementById("showPassword")
             .addEventListener("change", function () {
-
                 document.getElementById("password").type =
                     this.checked ? "text" : "password";
-
             });
 
-        // ====================================
-        // LOGIN
-        // ====================================
+        form.addEventListener("submit", async function(event) {
+            event.preventDefault();
 
-        document.getElementById("loginForm")
-            .addEventListener("submit", async function (event) {
+            if (!bereit) return;
 
-                event.preventDefault();
+            const email = document.getElementById("email").value.trim();
+            const password = document.getElementById("password").value;
 
-                if (!account) {
-                    return;
-                }
-
-                const email = document
-                    .getElementById("email")
-                    .value.trim();
-
-                const password = document
-                    .getElementById("password")
-                    .value;
-
-                message.textContent = "";
-
-                loginButton.disabled = true;
-                loginButton.textContent = "Anmeldung läuft...";
-
-                try {
-
-                    await account.createEmailPasswordSession({
-                        email: email,
-                        password: password
-                    });
-
-                    message.style.color = "#4ade80";
-                    message.textContent =
-                        "Erfolgreich angemeldet!";
-
-                    window.location.replace("driving.html");
-
-                } catch (error) {
-
-                    console.error("Appwrite Login:", error);
-
-                    message.style.color = "#f87171";
-
-                    message.textContent =
-                        error.message ||
-                        "Anmeldung fehlgeschlagen.";
-
-                } finally {
-
-                    loginButton.disabled = false;
-                    loginButton.textContent = "Anmelden";
-
-                }
-
-            });
-
-        // ====================================
-        // BESTEHENDE ANMELDUNG PRÜFEN
-        // ====================================
-
-        async function checkLogin() {
+            button.disabled = true;
+            button.textContent = "Anmeldung läuft...";
+            message.textContent = "";
 
             try {
+                await account.createEmailPasswordSession({
+                    email: email,
+                    password: password
+                });
 
+                // Sitzung kontrollieren
                 await account.get();
 
-                window.location.replace("dashboard.html");
+                // Einmaligen Seitenaufruf erlauben
+                sessionStorage.setItem("loginErlaubt", "true");
+
+                window.location.replace("driving.html");
 
             } catch (error) {
+                console.error("Login-Fehler:", error);
 
-                // Benutzer ist nicht angemeldet.
-                // Login-Formular bleibt sichtbar.
+                message.textContent =
+                    error.message || "Anmeldung fehlgeschlagen.";
 
+                button.disabled = false;
+                button.textContent = "Anmelden";
             }
+        });
 
-        }
+        vorbereiten();
     </script>
 
 </body>
