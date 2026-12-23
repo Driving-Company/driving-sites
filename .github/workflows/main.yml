@@ -16,26 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      # Repository herunterladen
-      - name: Checkout Repository
+      - name: Repository herunterladen
         uses: actions/checkout@v4
 
-      # Python vorbereiten
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      # GitHub Secrets in HTML-Dateien einsetzen
-      - name: Insert Appwrite Configuration
+      - name: Appwrite Secrets einsetzen
         env:
           APPWRITE_ID: ${{ secrets.id }}
           APPWRITE_ENDPOINT: ${{ secrets.endpoint }}
@@ -46,75 +34,67 @@ jobs:
           import json
           from pathlib import Path
 
-          # Prüfen, ob alle Secrets vorhanden sind
-          required = [
-              "APPWRITE_ID",
-              "APPWRITE_ENDPOINT",
-              "APPWRITE_BUCKET"
-          ]
-
-          for key in required:
-              if not os.environ.get(key):
-                  raise RuntimeError(
-                      f"GitHub Secret fehlt: {key}"
-                  )
-
-          # Appwrite-Konfiguration
           replacements = {
-              '"__APPWRITE_ID__"': json.dumps(
-                  os.environ["APPWRITE_ID"]
-              ),
-              '"__APPWRITE_ENDPOINT__"': json.dumps(
-                  os.environ["APPWRITE_ENDPOINT"]
-              ),
-              '"__APPWRITE_BUCKET__"': json.dumps(
-                  os.environ["APPWRITE_BUCKET"]
-              )
+              '"__APPWRITE_ID__"': json.dumps(os.environ["APPWRITE_ID"]),
+              '"__APPWRITE_ENDPOINT__"': json.dumps(os.environ["APPWRITE_ENDPOINT"]),
+              '"__APPWRITE_BUCKET__"': json.dumps(os.environ["APPWRITE_BUCKET"])
           }
 
-          # Alle HTML-Dateien im Repository finden
-          html_files = list(Path(".").rglob("*.html"))
+          if not os.environ["APPWRITE_ID"]:
+              raise RuntimeError("Secret id fehlt")
 
-          if not html_files:
-              raise RuntimeError(
-                  "Keine HTML-Dateien gefunden!"
-              )
+          if not os.environ["APPWRITE_ENDPOINT"]:
+              raise RuntimeError("Secret endpoint fehlt")
 
-          # Platzhalter ersetzen
-          for file in html_files:
+          if not os.environ["APPWRITE_BUCKET"]:
+              raise RuntimeError("Secret bucket fehlt")
 
-              # GitHub-Verzeichnis überspringen
+          files = list(Path(".").rglob("*.html"))
+
+          if not files:
+              raise RuntimeError("Keine HTML-Dateien gefunden")
+
+          for file in files:
               if ".git" in file.parts or ".github" in file.parts:
                   continue
 
-              content = file.read_text(
-                  encoding="utf-8"
-              )
+              content = file.read_text(encoding="utf-8")
 
               for old, new in replacements.items():
                   content = content.replace(old, new)
 
-              file.write_text(
-                  content,
-                  encoding="utf-8"
-              )
+              file.write_text(content, encoding="utf-8")
+              print("Verarbeitet:", file)
 
-              print(f"Konfiguration eingesetzt: {file}")
-
-          print("Appwrite-Konfiguration abgeschlossen.")
+          print("Konfiguration abgeschlossen")
           PY
 
-      # GitHub Pages konfigurieren
-      - name: Configure GitHub Pages
+      - name: Website-Dateien überprüfen
+        run: |
+          echo "HTML-Dateien:"
+          find . -name "*.html" -print
+
+          test -f login.html
+          test -f driving.html
+
+      - name: GitHub Pages konfigurieren
         uses: actions/configure-pages@v5
 
-      # Website hochladen
-      - name: Upload Website
-        uses: actions/upload-pages-artifact@v3
+      - name: Website als Artefakt hochladen
+        uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages
           path: .
 
-      # Website veröffentlichen
-      - name: Deploy GitHub Pages
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Website veröffentlichen
         id: deployment
         uses: actions/deploy-pages@v4
