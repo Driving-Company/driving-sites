@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Passkeys verwalten</title>
 
     <style>
@@ -18,10 +19,11 @@
         button {
             padding: 8px 12px;
             cursor: pointer;
+            margin: 5px;
         }
 
         li {
-            margin-bottom: 15px;
+            margin-bottom: 20px;
         }
 
         #message {
@@ -37,20 +39,30 @@
 
     <h1>Passkeys verwalten</h1>
 
-    <p id="userInfo"></p>
+    <p id="userInfo">
+        Anmeldung wird überprüft...
+    </p>
+
+    <hr>
 
     <h2>Neuen Passkey erstellen</h2>
+
+    <label for="passkeyName">
+        Passkey-Name:
+    </label>
 
     <input
         type="text"
         id="passkeyName"
-        placeholder="Name des Passkeys"
         value="Mein Gerät"
+        maxlength="128"
     >
 
-    <button id="createButton">
+    <button id="createButton" disabled>
         Passkey erstellen
     </button>
+
+    <hr>
 
     <h2>Aktuelle Passkeys</h2>
 
@@ -62,18 +74,22 @@
         <li>Wird geladen...</li>
     </ul>
 
+    <hr>
+
     <h2>Letzte Anmeldung</h2>
 
     <p id="lastLogin">
         Wird geladen...
     </p>
 
+    <hr>
+
     <p id="message" role="status" aria-live="polite"></p>
 
     <script>
-        // ===================================
-        // APPWRITE
-        // ===================================
+        // ==========================================
+        // APPWRITE KONFIGURATION
+        // ==========================================
 
         const APPWRITE_ID = "__APPWRITE_ID__";
         const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
@@ -87,24 +103,39 @@
         const message = document.getElementById("message");
         const list = document.getElementById("passkeyList");
 
-        // ===================================
+        const createButton =
+            document.getElementById("createButton");
+
+        const refreshButton =
+            document.getElementById("refreshButton");
+
+        // ==========================================
         // MELDUNGEN
-        // ===================================
+        // ==========================================
 
         function showMessage(text, error = false) {
             message.textContent = text;
-            message.style.color = error ? "red" : "green";
+            message.style.color =
+                error ? "red" : "green";
         }
 
         function formatDate(date) {
-            if (!date) return "Noch nie verwendet";
+            if (!date) {
+                return "Noch nie verwendet";
+            }
 
-            return new Date(date).toLocaleString("de-DE");
+            const parsed = new Date(date);
+
+            if (Number.isNaN(parsed.getTime())) {
+                return "Unbekannt";
+            }
+
+            return parsed.toLocaleString("de-DE");
         }
 
-        // ===================================
+        // ==========================================
         // ANMELDUNG PRÜFEN
-        // ===================================
+        // ==========================================
 
         async function checkLogin() {
             try {
@@ -113,31 +144,38 @@
                 document.getElementById("userInfo").textContent =
                     "Angemeldet als: " + user.email;
 
-                document.documentElement.style.visibility = "visible";
+                document.documentElement.style.visibility =
+                    "visible";
 
-                await loadPasskeys();
-                await loadLastLogin();
+                createButton.disabled = false;
+
+                await Promise.all([
+                    loadPasskeys(),
+                    loadLastLogin()
+                ]);
 
             } catch (error) {
-                console.error(error);
+                console.error("Login-Prüfung:", error);
 
                 window.location.replace("login.html");
             }
         }
 
-        // ===================================
+        // ==========================================
         // PASSKEY ERSTELLEN
-        // ===================================
+        // ==========================================
 
         async function createPasskey() {
-            const button = document.getElementById("createButton");
-
-            button.disabled = true;
+            createButton.disabled = true;
 
             try {
-                if (!window.PublicKeyCredential) {
+                if (
+                    !window.PublicKeyCredential ||
+                    !PublicKeyCredential
+                        .parseCreationOptionsFromJSON
+                ) {
                     throw new Error(
-                        "Dein Browser unterstützt keine Passkeys."
+                        "Dein Browser unterstützt diese Passkey-Funktion nicht."
                     );
                 }
 
@@ -145,62 +183,86 @@
                     document.getElementById("passkeyName")
                         .value.trim() || "Mein Gerät";
 
-                showMessage("Passkey wird vorbereitet...");
+                showMessage(
+                    "Passkey-Erstellung wird gestartet..."
+                );
 
-                // Registrierung bei Appwrite starten
-                const challenge = await account.createPasskey({
-                    name: name
-                });
+                // Challenge erstellen
+                const challenge =
+                    await account.createPasskey({
+                        name: name
+                    });
 
-                // Windows Hello / Passkey-Dialog öffnen
-                const credential = await navigator.credentials.create({
-                    publicKey:
-                        PublicKeyCredential
-                            .parseCreationOptionsFromJSON(
-                                challenge.publicKey
-                            )
-                });
+                // Windows Hello / Passkey-Dialog
+                const credential =
+                    await navigator.credentials.create({
+                        publicKey:
+                            PublicKeyCredential
+                                .parseCreationOptionsFromJSON(
+                                    challenge.publicKey
+                                )
+                    });
 
                 if (!credential) {
-                    throw new Error("Passkey-Erstellung abgebrochen.");
+                    throw new Error(
+                        "Passkey-Erstellung abgebrochen."
+                    );
                 }
 
-                // Passkey bei Appwrite bestätigen
+                // Registrierung bestätigen
                 await account.updatePasskeyVerification({
                     passkeyId: challenge.passkeyId,
                     credential: credential.toJSON()
                 });
 
-                showMessage("Passkey erfolgreich erstellt!");
+                showMessage(
+                    "Passkey erfolgreich erstellt!"
+                );
 
                 await loadPasskeys();
 
             } catch (error) {
-                console.error(error);
+                console.error("Passkey-Fehler:", error);
 
-                showMessage(
-                    "Fehler: " + error.message,
-                    true
-                );
+                if (
+                    error.type ===
+                    "user_reauthentication_required"
+                ) {
+                    showMessage(
+                        "Bitte melde dich erneut an. " +
+                        "Für die Passkey-Erstellung ist eine " +
+                        "aktuelle Anmeldung erforderlich.",
+                        true
+                    );
+                } else {
+                    showMessage(
+                        "Fehler: " + error.message,
+                        true
+                    );
+                }
 
             } finally {
-                button.disabled = false;
+                createButton.disabled = false;
             }
         }
 
-        // ===================================
-        // PASSKEYS AUFLISTEN
-        // ===================================
+        // ==========================================
+        // PASSKEYS LADEN
+        // ==========================================
 
         async function loadPasskeys() {
-            try {
-                const result = await account.listPasskeys();
+            list.replaceChildren();
 
-                list.replaceChildren();
+            try {
+                const result =
+                    await account.listPasskeys();
 
                 if (result.passkeys.length === 0) {
                     const li = document.createElement("li");
-                    li.textContent = "Keine Passkeys vorhanden.";
+
+                    li.textContent =
+                        "Noch keine Passkeys vorhanden.";
+
                     list.appendChild(li);
                     return;
                 }
@@ -209,91 +271,148 @@
                     const li = document.createElement("li");
 
                     const name = document.createElement("strong");
+
                     name.textContent =
                         passkey.name || "Unbenannter Passkey";
 
+                    const id = document.createElement("p");
+
+                    id.textContent =
+                        "ID: " + passkey.$id;
+
                     const lastUsed = document.createElement("p");
+
                     lastUsed.textContent =
                         "Letzte Verwendung: " +
                         formatDate(passkey.lastUsedAt);
 
-                    const deleteButton = document.createElement("button");
-                    deleteButton.textContent = "Löschen";
+                    const deleteButton =
+                        document.createElement("button");
 
-                    deleteButton.addEventListener("click", async () => {
-                        if (!confirm("Passkey wirklich löschen?")) {
-                            return;
+                    deleteButton.textContent =
+                        "Passkey löschen";
+
+                    deleteButton.addEventListener(
+                        "click",
+                        async () => {
+
+                            if (
+                                !confirm(
+                                    "Diesen Passkey wirklich löschen?"
+                                )
+                            ) {
+                                return;
+                            }
+
+                            deleteButton.disabled = true;
+
+                            try {
+                                await account.deletePasskey({
+                                    passkeyId: passkey.$id
+                                });
+
+                                showMessage(
+                                    "Passkey erfolgreich gelöscht."
+                                );
+
+                                await loadPasskeys();
+
+                            } catch (error) {
+                                console.error(error);
+
+                                showMessage(
+                                    "Löschen fehlgeschlagen: " +
+                                    error.message,
+                                    true
+                                );
+
+                                deleteButton.disabled = false;
+                            }
                         }
+                    );
 
-                        try {
-                            await account.deletePasskey({
-                                passkeyId: passkey.$id
-                            });
+                    li.append(
+                        name,
+                        id,
+                        lastUsed,
+                        deleteButton
+                    );
 
-                            showMessage("Passkey gelöscht.");
-
-                            await loadPasskeys();
-
-                        } catch (error) {
-                            showMessage(error.message, true);
-                        }
-                    });
-
-                    li.append(name, lastUsed, deleteButton);
                     list.appendChild(li);
                 }
 
             } catch (error) {
-                console.error(error);
+                console.error("Passkey-Liste:", error);
+
+                const li = document.createElement("li");
+
+                li.textContent =
+                    "Passkeys konnten nicht geladen werden.";
+
+                list.appendChild(li);
+
                 showMessage(error.message, true);
             }
         }
 
-        // ===================================
+        // ==========================================
         // LETZTE ANMELDUNG
-        // ===================================
+        // ==========================================
 
         async function loadLastLogin() {
+            const element =
+                document.getElementById("lastLogin");
+
             try {
-                const result = await account.listSessions();
+                const result =
+                    await account.listSessions();
 
                 const sessions = result.sessions;
 
                 if (sessions.length === 0) {
-                    document.getElementById("lastLogin").textContent =
+                    element.textContent =
                         "Keine Sitzungen gefunden.";
                     return;
                 }
 
                 sessions.sort((a, b) =>
-                    new Date(b.$createdAt) - new Date(a.$createdAt)
+                    new Date(b.$createdAt) -
+                    new Date(a.$createdAt)
                 );
 
                 const latest = sessions[0];
 
-                document.getElementById("lastLogin").textContent =
+                element.textContent =
                     "Letzte Sitzung erstellt: " +
-                    formatDate(latest.$createdAt);
+                    formatDate(latest.$createdAt) +
+                    "\nAnmeldemethode: " +
+                    (latest.provider || "Unbekannt");
 
             } catch (error) {
-                document.getElementById("lastLogin").textContent =
-                    "Konnte nicht geladen werden: " + error.message;
+                console.error("Sitzungen:", error);
+
+                element.textContent =
+                    "Letzte Anmeldung konnte nicht geladen werden.";
             }
         }
 
-        // ===================================
+        // ==========================================
         // BUTTONS
-        // ===================================
+        // ==========================================
 
-        document.getElementById("createButton")
-            .addEventListener("click", createPasskey);
+        createButton.addEventListener(
+            "click",
+            createPasskey
+        );
 
-        document.getElementById("refreshButton")
-            .addEventListener("click", loadPasskeys);
+        refreshButton.addEventListener(
+            "click",
+            loadPasskeys
+        );
 
-        // ===================================
+        // ==========================================
         // START
-        // ===================================
+        // ==========================================
 
         checkLogin();
     </script>
