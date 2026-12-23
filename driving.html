@@ -186,6 +186,7 @@
         const account = new Appwrite.Account(client);
         const storage = new Appwrite.Storage(client);
 
+        // Benachrichtigung: 8 Minuten
         const PASSKEY_NOTICE_DURATION = 8 * 60 * 1000;
 
         let countdownInterval = null;
@@ -220,7 +221,7 @@
                 // Dateien laden
                 loadFiles();
 
-                // Passkey-Benachrichtigung prüfen
+                // Benachrichtigung starten
                 checkPasskeyNotice();
 
             } catch (error) {
@@ -238,25 +239,22 @@
             const notice =
                 document.getElementById("passkeyNotice");
 
-            try {
-                if (!currentUser) return;
+            if (!notice || !currentUser) {
+                console.warn("Passkey-Benachrichtigung nicht verfügbar.");
+                return;
+            }
 
-                // Ausblend-Einstellung pro Benutzer
+            try {
+                // Dauerhaftes Ausblenden pro Benutzer
                 const dismissKey =
                     "passkeyNoticeDismissed_" + currentUser.$id;
 
                 if (localStorage.getItem(dismissKey) === "true") {
+                    console.log("Passkey-Benachrichtigung wurde ausgeblendet.");
                     return;
                 }
 
-                // Bereits vorhandene Passkeys prüfen
-                const result = await account.listPasskeys();
-
-                if (result.passkeys.length > 0) {
-                    return;
-                }
-
-                // Aktuelle Sitzung abrufen
+                // Sitzungsbeginn abrufen
                 const session = await account.getSession({
                     sessionId: "current"
                 });
@@ -265,6 +263,7 @@
                     new Date(session.$createdAt).getTime();
 
                 if (!Number.isFinite(loginTime)) {
+                    console.warn("Ungültiger Sitzungsbeginn.");
                     return;
                 }
 
@@ -272,10 +271,14 @@
                     loginTime + PASSKEY_NOTICE_DURATION;
 
                 if (Date.now() >= endTime) {
+                    console.log("Passkey-Benachrichtigung abgelaufen.");
                     return;
                 }
 
+                // Benachrichtigung anzeigen
                 notice.style.display = "block";
+
+                console.log("Passkey-Benachrichtigung angezeigt.");
 
                 function updateCountdown() {
 
