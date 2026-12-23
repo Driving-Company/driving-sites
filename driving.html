@@ -61,7 +61,6 @@
             border-radius: 10px;
             padding: 15px;
             margin: 12px 0;
-
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -97,6 +96,11 @@
 
         button:hover {
             background: #2563eb;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
         }
 
         .logout {
@@ -149,7 +153,6 @@
             const erlaubt =
                 sessionStorage.getItem("loginErlaubt");
 
-            // Freigabe sofort entfernen
             sessionStorage.removeItem("loginErlaubt");
 
             if (erlaubt !== "true") {
@@ -165,12 +168,10 @@
 
                 document.documentElement.style.visibility = "visible";
 
-                // Dateien erst nach erfolgreicher Anmeldung laden
                 await loadFiles();
 
             } catch (error) {
                 console.error("Login-Fehler:", error);
-
                 window.location.replace("login.html");
             }
         }
@@ -213,8 +214,7 @@
                 }
 
                 if (allFiles.length === 0) {
-                    status.textContent =
-                        "Keine Dateien gefunden.";
+                    status.textContent = "Keine Dateien gefunden.";
                     return;
                 }
 
@@ -236,30 +236,71 @@
 
                     const size = document.createElement("div");
                     size.className = "filesize";
-
-                    size.textContent =
-                        formatSize(file.sizeOriginal);
+                    size.textContent = formatSize(file.sizeOriginal);
 
                     info.append(name, size);
 
                     const button = document.createElement("button");
                     button.textContent = "Download";
 
-                    button.addEventListener("click", () => {
+                    button.addEventListener("click", async () => {
 
-                        const url = storage.getFileDownload({
-                            bucketId: BUCKET_ID,
-                            fileId: file.$id
-                        });
+                        button.disabled = true;
+                        button.textContent = "Lädt...";
 
-                        const link = document.createElement("a");
-                        link.href = url.toString();
-                        link.download = file.name;
+                        try {
+                            // Kurzlebigen JWT erstellen
+                            const token = await account.createJWT();
 
-                        document.body.appendChild(link);
-                        link.click();
-                        link.remove();
+                            // Download-URL abrufen
+                            const url = storage.getFileDownload({
+                                bucketId: BUCKET_ID,
+                                fileId: file.$id
+                            });
 
+                            // Authentifizierter Download
+                            const response = await fetch(url.toString(), {
+                                headers: {
+                                    "X-Appwrite-Project": APPWRITE_ID,
+                                    "X-Appwrite-JWT": token.jwt
+                                }
+                            });
+
+                            if (!response.ok) {
+                                throw new Error(
+                                    "HTTP " + response.status
+                                );
+                            }
+
+                            const blob = await response.blob();
+                            const blobURL = URL.createObjectURL(blob);
+
+                            const link = document.createElement("a");
+                            link.href = blobURL;
+                            link.download = file.name;
+
+                            document.body.appendChild(link);
+                            link.click();
+                            link.remove();
+
+                            setTimeout(() => {
+                                URL.revokeObjectURL(blobURL);
+                            }, 60000);
+
+                        } catch (error) {
+
+                            console.error("Download-Fehler:", error);
+
+                            alert(
+                                "Download fehlgeschlagen: " +
+                                error.message
+                            );
+
+                        } finally {
+
+                            button.disabled = false;
+                            button.textContent = "Download";
+                        }
                     });
 
                     row.append(info, button);
@@ -271,7 +312,6 @@
                 console.error("Storage-Fehler:", error);
 
                 status.className = "status error";
-
                 status.textContent =
                     "Fehler beim Laden: " + error.message;
             }
