@@ -3,149 +3,113 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meine Dateien</title>
+    <title>Driving Company</title>
 
     <style>
+        html {
+            visibility: hidden;
+        }
+
         body {
-            display: none;
+            margin: 0;
             background: #0f172a;
             color: white;
             font-family: Arial, sans-serif;
             padding: 30px;
         }
 
-        .file {
-            background: #1e293b;
-            padding: 15px;
-            margin: 10px 0;
-            border-radius: 10px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 15px;
-        }
-
-        .filename {
-            overflow-wrap: anywhere;
+        main {
+            max-width: 900px;
+            margin: auto;
         }
 
         button {
             background: #3b82f6;
             color: white;
             border: none;
-            padding: 10px 15px;
-            border-radius: 7px;
+            padding: 12px 20px;
+            border-radius: 8px;
             cursor: pointer;
         }
     </style>
-</head>
-
-<body>
-
-    <h1>Meine Dateien</h1>
-
-    <p id="status">Dateien werden geladen...</p>
-
-    <div id="files"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
 
     <script>
         const APPWRITE_ID = "__APPWRITE_ID__";
         const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
-        const BUCKET_ID = "__APPWRITE_BUCKET__";
 
         const client = new Appwrite.Client()
             .setEndpoint(APPWRITE_ENDPOINT)
             .setProject(APPWRITE_ID);
 
         const account = new Appwrite.Account(client);
-        const storage = new Appwrite.Storage(client);
 
-        const filesContainer = document.getElementById("files");
-        const status = document.getElementById("status");
+        async function checkLogin() {
 
-        async function loadFiles() {
+            // Einmalige Freigabe prüfen und sofort entfernen
+            const erlaubt =
+                sessionStorage.getItem("loginErlaubt");
+
+            sessionStorage.removeItem("loginErlaubt");
+
+            if (erlaubt !== "true") {
+                window.location.replace("login.html");
+                return;
+            }
+
             try {
-                // Anmeldung überprüfen
-                await account.get();
+                // Tatsächliche Appwrite-Anmeldung prüfen
+                const user = await account.get();
 
-                // Website erst nach erfolgreicher Prüfung anzeigen
-                document.body.style.display = "block";
+                document.getElementById("username").textContent =
+                    user.name || user.email;
 
-                // Dateien laden
-                let allFiles = [];
-                let offset = 0;
-
-                while (true) {
-                    const result = await storage.listFiles({
-                        bucketId: BUCKET_ID,
-                        queries: [
-                            Appwrite.Query.limit(100),
-                            Appwrite.Query.offset(offset)
-                        ]
-                    });
-
-                    allFiles.push(...result.files);
-
-                    if (result.files.length < 100) {
-                        break;
-                    }
-
-                    offset += result.files.length;
-                }
-
-                status.textContent =
-                    allFiles.length + " Dateien gefunden.";
-
-                filesContainer.replaceChildren();
-
-                for (const file of allFiles) {
-                    const row = document.createElement("div");
-                    row.className = "file";
-
-                    const name = document.createElement("span");
-                    name.className = "filename";
-                    name.textContent = file.name;
-
-                    const button = document.createElement("button");
-                    button.textContent = "Download";
-
-                    button.addEventListener("click", () => {
-                        const url = storage.getFileDownload({
-                            bucketId: BUCKET_ID,
-                            fileId: file.$id
-                        });
-
-                        const link = document.createElement("a");
-                        link.href = url.toString();
-                        link.download = file.name;
-
-                        document.body.appendChild(link);
-                        link.click();
-                        link.remove();
-                    });
-
-                    row.appendChild(name);
-                    row.appendChild(button);
-                    filesContainer.appendChild(row);
-                }
+                document.documentElement.style.visibility = "visible";
 
             } catch (error) {
-                console.error(error);
+                console.error("Nicht angemeldet:", error);
 
-                if (error.code === 401) {
-                    window.location.replace("login.html");
-                    return;
-                }
-
-                document.body.style.display = "block";
-                status.textContent = "Fehler: " + error.message;
+                window.location.replace("login.html");
             }
         }
 
-        loadFiles();
+        async function logout() {
+            try {
+                await account.deleteSession({
+                    sessionId: "current"
+                });
+            } catch (error) {
+                console.error(error);
+            }
+
+            sessionStorage.removeItem("loginErlaubt");
+
+            window.location.replace("login.html");
+        }
+
+        document.addEventListener("DOMContentLoaded", checkLogin);
     </script>
+
+</head>
+
+<body>
+
+    <main>
+
+        <h1>Driving Company</h1>
+
+        <h2>Willkommen, <span id="username"></span>!</h2>
+
+        <p>Du hast dich erfolgreich angemeldet.</p>
+
+        <button onclick="logout()">
+            Abmelden
+        </button>
+
+        <!-- HIER DEINE EIGENE WEBSITE EINFÜGEN -->
+
+    </main>
 
 </body>
 </html>
