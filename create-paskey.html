@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Passkeys verwalten</title>
+
+    <style>
+        html {
+            visibility: hidden;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            margin: 25px;
+        }
+
+        button {
+            padding: 8px 12px;
+            cursor: pointer;
+        }
+
+        li {
+            margin-bottom: 15px;
+        }
+
+        #message {
+            margin-top: 15px;
+            white-space: pre-wrap;
+        }
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
+</head>
+
+<body>
+
+    <h1>Passkeys verwalten</h1>
+
+    <p id="userInfo"></p>
+
+    <h2>Neuen Passkey erstellen</h2>
+
+    <input
+        type="text"
+        id="passkeyName"
+        placeholder="Name des Passkeys"
+        value="Mein Gerät"
+    >
+
+    <button id="createButton">
+        Passkey erstellen
+    </button>
+
+    <h2>Aktuelle Passkeys</h2>
+
+    <button id="refreshButton">
+        Aktualisieren
+    </button>
+
+    <ul id="passkeyList">
+        <li>Wird geladen...</li>
+    </ul>
+
+    <h2>Letzte Anmeldung</h2>
+
+    <p id="lastLogin">
+        Wird geladen...
+    </p>
+
+    <p id="message" role="status" aria-live="polite"></p>
+
+    <script>
+        // ===================================
+        // APPWRITE
+        // ===================================
+
+        const APPWRITE_ID = "__APPWRITE_ID__";
+        const APPWRITE_ENDPOINT = "__APPWRITE_ENDPOINT__";
+
+        const client = new Appwrite.Client()
+            .setEndpoint(APPWRITE_ENDPOINT)
+            .setProject(APPWRITE_ID);
+
+        const account = new Appwrite.Account(client);
+
+        const message = document.getElementById("message");
+        const list = document.getElementById("passkeyList");
+
+        // ===================================
+        // MELDUNGEN
+        // ===================================
+
+        function showMessage(text, error = false) {
+            message.textContent = text;
+            message.style.color = error ? "red" : "green";
+        }
+
+        function formatDate(date) {
+            if (!date) return "Noch nie verwendet";
+
+            return new Date(date).toLocaleString("de-DE");
+        }
+
+        // ===================================
+        // ANMELDUNG PRÜFEN
+        // ===================================
+
+        async function checkLogin() {
+            try {
+                const user = await account.get();
+
+                document.getElementById("userInfo").textContent =
+                    "Angemeldet als: " + user.email;
+
+                document.documentElement.style.visibility = "visible";
+
+                await loadPasskeys();
+                await loadLastLogin();
+
+            } catch (error) {
+                console.error(error);
+
+                window.location.replace("login.html");
+            }
+        }
+
+        // ===================================
+        // PASSKEY ERSTELLEN
+        // ===================================
+
+        async function createPasskey() {
+            const button = document.getElementById("createButton");
+
+            button.disabled = true;
+
+            try {
+                if (!window.PublicKeyCredential) {
+                    throw new Error(
+                        "Dein Browser unterstützt keine Passkeys."
+                    );
+                }
+
+                const name =
+                    document.getElementById("passkeyName")
+                        .value.trim() || "Mein Gerät";
+
+                showMessage("Passkey wird vorbereitet...");
+
+                // Registrierung bei Appwrite starten
+                const challenge = await account.createPasskey({
+                    name: name
+                });
+
+                // Windows Hello / Passkey-Dialog öffnen
+                const credential = await navigator.credentials.create({
+                    publicKey:
+                        PublicKeyCredential
+                            .parseCreationOptionsFromJSON(
+                                challenge.publicKey
+                            )
+                });
+
+                if (!credential) {
+                    throw new Error("Passkey-Erstellung abgebrochen.");
+                }
+
+                // Passkey bei Appwrite bestätigen
+                await account.updatePasskeyVerification({
+                    passkeyId: challenge.passkeyId,
+                    credential: credential.toJSON()
+                });
+
+                showMessage("Passkey erfolgreich erstellt!");
+
+                await loadPasskeys();
+
+            } catch (error) {
+                console.error(error);
+
+                showMessage(
+                    "Fehler: " + error.message,
+                    true
+                );
+
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        // ===================================
+        // PASSKEYS AUFLISTEN
+        // ===================================
+
+        async function loadPasskeys() {
+            try {
+                const result = await account.listPasskeys();
+
+                list.replaceChildren();
+
+                if (result.passkeys.length === 0) {
+                    const li = document.createElement("li");
+                    li.textContent = "Keine Passkeys vorhanden.";
+                    list.appendChild(li);
+                    return;
+                }
+
+                for (const passkey of result.passkeys) {
+                    const li = document.createElement("li");
+
+                    const name = document.createElement("strong");
+                    name.textContent =
+                        passkey.name || "Unbenannter Passkey";
+
+                    const lastUsed = document.createElement("p");
+                    lastUsed.textContent =
+                        "Letzte Verwendung: " +
+                        formatDate(passkey.lastUsedAt);
+
+                    const deleteButton = document.createElement("button");
+                    deleteButton.textContent = "Löschen";
+
+                    deleteButton.addEventListener("click", async () => {
+                        if (!confirm("Passkey wirklich löschen?")) {
+                            return;
+                        }
+
+                        try {
+                            await account.deletePasskey({
+                                passkeyId: passkey.$id
+                            });
+
+                            showMessage("Passkey gelöscht.");
+
+                            await loadPasskeys();
+
+                        } catch (error) {
+                            showMessage(error.message, true);
+                        }
+                    });
+
+                    li.append(name, lastUsed, deleteButton);
+                    list.appendChild(li);
+                }
+
+            } catch (error) {
+                console.error(error);
+                showMessage(error.message, true);
+            }
+        }
+
+        // ===================================
+        // LETZTE ANMELDUNG
+        // ===================================
+
+        async function loadLastLogin() {
+            try {
+                const result = await account.listSessions();
+
+                const sessions = result.sessions;
+
+                if (sessions.length === 0) {
+                    document.getElementById("lastLogin").textContent =
+                        "Keine Sitzungen gefunden.";
+                    return;
+                }
+
+                sessions.sort((a, b) =>
+                    new Date(b.$createdAt) - new Date(a.$createdAt)
+                );
+
+                const latest = sessions[0];
+
+                document.getElementById("lastLogin").textContent =
+                    "Letzte Sitzung erstellt: " +
+                    formatDate(latest.$createdAt);
+
+            } catch (error) {
+                document.getElementById("lastLogin").textContent =
+                    "Konnte nicht geladen werden: " + error.message;
+            }
+        }
+
+        // ===================================
+        // BUTTONS
+        // ===================================
+
+        document.getElementById("createButton")
+            .addEventListener("click", createPasskey);
+
+        document.getElementById("refreshButton")
+            .addEventListener("click", loadPasskeys);
+
+        // ===================================
+        // START
+        // ===================================
+
+        checkLogin();
+    </script>
+
+</body>
+</html>
